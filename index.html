@@ -66,6 +66,10 @@ body.rec .dots{margin:10px 0}
 body.rec .hit{min-height:64px}
 body.rec .top{margin-bottom:10px}
 body.rec .top .hit{min-height:56px}
+body.rec .ingv{justify-content:flex-start;overflow:auto}
+.ingl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.hit.ingi{min-height:48px;font-size:15px;line-height:1.2;justify-content:flex-start;text-align:left;padding:6px 10px;border-radius:14px;background:var(--bg);box-shadow:none;border:2px solid var(--line)}
+.hit.ingi.on{background:#d9f3e3;color:#145c35;border-color:#9fd9b6;text-decoration:line-through}
 body.rec .ing{margin-top:10px;padding:6px 18px;flex:none;max-height:30vh;overflow:auto}
 #cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #swipe{position:fixed;top:45%;font:900 110px/1 Nunito,sans-serif;color:var(--tom);opacity:0;pointer-events:none;z-index:55;transition:opacity .15s,transform .25s}
@@ -127,7 +131,7 @@ const RECETAS=[
 
 const $=s=>document.querySelector(s);
 const view=$('#view'),cursor=$('#cursor'),toastEl=$('#toast'),statusEl=$('#status');
-const st={rec:null,paso:0,timer:null,handsOn:false};
+const st={rec:null,paso:0,timer:null,handsOn:false,ing:false,chk:new Set()};
 let audio=null;
 
 function toast(m){toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>toastEl.classList.remove('show'),1400)}
@@ -139,14 +143,14 @@ const setHH=()=>document.documentElement.style.setProperty('--hh',document.query
 addEventListener('resize',setHH);
 function renderHome(){
  st.rec=null;document.body.classList.remove('rec');setHH();
- view.innerHTML=`
+ view.innerHTML=(st.handsOn?`<div class="intro" style="padding:12px 18px"><b>Pellizca una receta para empezar.</b> Mano abierta a la izquierda o derecha: cambiar de paso.</div>`:`
  <div class="intro"><h2>Cómo se usa</h2><ul>
   <li><b>Mueve la mano</b> frente a la cámara: el círculo rojo la sigue.</li>
   <li><b>Pellizca</b> (junta pulgar e índice) sobre un botón para presionarlo.</li>
   <li>En una receta, <b>desliza la mano abierta</b> hacia la izquierda para avanzar y hacia la derecha para volver.</li>
   <li>La primera vez te guiamos en una <b>calibración de 10 segundos</b> para ajustar el cursor y el pellizco a tu mano.</li></ul>
   <div style="margin-top:14px"><button class="hit primary" id="btnCam" style="width:100%">${st.handsOn?'Manos activadas ✓':'Activar control con manos'}</button></div>
-  <div id="camErr" class="err"></div></div>
+  <div id="camErr" class="err"></div></div>`)+`
  <div class="list">${RECETAS.map(r=>`<button class="hit rec" data-rec="${r.id}">${r.t}<small>${r.d} · ${r.pasos.length} pasos</small></button>`).join('')}</div>`;
 }
 
@@ -155,8 +159,9 @@ function renderRec(){
  const r=st.rec,p=r.pasos[st.paso],last=st.paso===r.pasos.length-1;
  const tm=st.timer;
  view.innerHTML=`
- <div class="top"><button class="hit" data-act="home">‹ Volver</button><b>${r.t}</b></div>
- <div class="step"><span class="n">Paso ${st.paso+1} de ${r.pasos.length}</span><p>${p.x}</p></div>
+ <div class="top"><button class="hit" data-act="home">‹ Volver</button><b>${r.t}</b><button class="hit${st.ing?' primary':''}" data-act="ing">${st.ing?'Ver paso':'Ingredientes'}</button></div>
+ ${st.ing?`<div class="step ingv"><span class="n">Ingredientes · pellizca para marcar</span><div class="ingl">${r.ing.map((x,i)=>`<button class="hit ingi${st.chk.has(i)?' on':''}" data-act="chk:${i}">${st.chk.has(i)?'✓':'○'} ${x}</button>`).join('')}</div></div>`
+  :`<div class="step"><span class="n">Paso ${st.paso+1} de ${r.pasos.length}</span><p>${p.x}</p></div>`}
  <div class="dots">${r.pasos.map((_,i)=>`<i class="${i===st.paso?'a':''}"></i>`).join('')}</div>
  <div class="nav">
   <button class="hit" data-act="prev" ${st.paso===0?'style="opacity:.4"':''}>‹ Anterior</button>
@@ -166,16 +171,17 @@ function renderRec(){
   ${tm?`<button class="hit timer" data-act="stop" id="tmBtn">⏱ ${fmt(Math.max(0,Math.ceil((tm.end-Date.now())/1000)))} · parar</button>`
       :p.s?`<button class="hit" data-act="timer">⏱ Temporizador ${fmt(p.s)}</button>`
       :`<button class="hit" style="opacity:.4" disabled>Sin temporizador</button>`}
- </div>
- <details class="ing"><summary>Ingredientes</summary><ul>${r.ing.map(i=>`<li>${i}</li>`).join('')}</ul></details>`;
+ </div>`;
 }
 
 function go(d){if(!st.rec)return;const n=st.paso+d;
  if(n<0)return;
  if(n>=st.rec.pasos.length){toast('¡Receta terminada! 🎉');renderHome();return}
- st.paso=n;renderRec();toast(d>0?'Siguiente paso':'Paso anterior')}
+ st.paso=n;st.ing=false;renderRec();toast(d>0?'Siguiente paso':'Paso anterior')}
 
 function act(a){
+ if(a.startsWith('chk:')){const i=+a.slice(4);st.chk.has(i)?st.chk.delete(i):st.chk.add(i);renderRec();return}
+ if(a==='ing'){st.ing=!st.ing;renderRec();return}
  if(a==='home')renderHome();
  else if(a==='next')go(1);
  else if(a==='prev')go(-1);
@@ -191,7 +197,7 @@ setInterval(()=>{if(!st.timer)return;const left=Math.ceil((st.timer.end-Date.now
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.id==='btnCam'){startHands();return}
- if(b.dataset.rec){st.rec=RECETAS.find(r=>r.id===b.dataset.rec);st.paso=0;renderRec();return}
+ if(b.dataset.rec){st.rec=RECETAS.find(r=>r.id===b.dataset.rec);st.paso=0;st.ing=false;st.chk=new Set();renderRec();return}
  if(b.dataset.act)act(b.dataset.act);
 });
 document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(1);if(e.key==='ArrowLeft')go(-1)});
