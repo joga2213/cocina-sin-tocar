@@ -19,12 +19,12 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-header{display:flex;align-items:center;gap:12px;padding:14px max(4vw,16px);border-bottom:2px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header{display:flex;align-items:center;gap:10px;padding:10px max(4vw,16px);border-bottom:2px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
 header h1{font-size:22px;margin:0;font-weight:900;flex:1}
 header h1 span{color:var(--tom)}
 .chip{font-size:13px;font-weight:700;padding:6px 10px;border-radius:99px;background:var(--line);color:var(--soft);white-space:nowrap}
 .chip.on{background:#1f9d55;color:#fff}
-main{max-width:760px;margin:0 auto;padding:20px max(4vw,16px) 160px}
+main{max-width:760px;margin:0 auto;padding:20px max(4vw,16px) 28px}
 .hit{display:flex;align-items:center;justify-content:center;gap:10px;min-height:84px;padding:14px 22px;border:3px solid transparent;border-radius:22px;font:800 20px Nunito,sans-serif;cursor:pointer;background:var(--card);color:var(--ink);box-shadow:0 2px 0 var(--line);transition:transform .12s,border-color .12s}
 .hit.hover{border-color:var(--mus);transform:scale(1.03)}
 .hit.press{transform:scale(.96);background:var(--mus);color:#1d1a17}
@@ -54,7 +54,19 @@ main{max-width:760px;margin:0 auto;padding:20px max(4vw,16px) 160px}
 #cursor{position:fixed;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;border:4px solid var(--tom);background:rgba(224,65,43,.15);pointer-events:none;z-index:50;display:none;transition:width .1s,height .1s,margin .1s}
 #cursor::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--tom);transform:scale(var(--k,0));transition:transform .08s}
 #cursor.pinch{width:30px;height:30px;margin:-15px 0 0 -15px;background:var(--tom)}
-#cam{position:fixed;right:12px;bottom:12px;width:132px;height:99px;border-radius:16px;overflow:hidden;z-index:40;background:#000;display:none;box-shadow:0 4px 18px rgba(0,0,0,.3)}
+#cam{position:relative;flex:none;width:96px;height:72px;border-radius:14px;overflow:hidden;background:#000;display:none;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+#cam.warn{outline:4px solid var(--mus)}
+#edge{position:fixed;left:50%;top:calc(var(--hh,80px) + 8px);transform:translateX(-50%);background:var(--mus);color:#1d1a17;font-weight:800;padding:10px 18px;border-radius:99px;z-index:45;display:none;max-width:92vw;text-align:center;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+#edge.show{display:block}
+/* Receta en una sola pantalla: todos los botones al alcance */
+body.rec main{height:calc(100dvh - var(--hh,80px));display:flex;flex-direction:column;padding-top:12px;padding-bottom:12px}
+body.rec .step{flex:1 1 auto;min-height:110px;overflow:hidden;padding:18px 22px}
+body.rec .step p{font-size:clamp(22px,5.4vw,36px)}
+body.rec .dots{margin:10px 0}
+body.rec .hit{min-height:64px}
+body.rec .top{margin-bottom:10px}
+body.rec .top .hit{min-height:56px}
+body.rec .ing{margin-top:10px;padding:6px 18px;flex:none;max-height:30vh;overflow:auto}
 #cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #swipe{position:fixed;top:45%;font:900 110px/1 Nunito,sans-serif;color:var(--tom);opacity:0;pointer-events:none;z-index:55;transition:opacity .15s,transform .25s}
 #swipe.l{left:6%}#swipe.r{right:6%}#swipe.show{opacity:.9}
@@ -74,10 +86,10 @@ main{max-width:760px;margin:0 auto;padding:20px max(4vw,16px) 160px}
 </style>
 </head>
 <body>
-<header><h1>Cocina <span>sin tocar</span></h1><button class="chipbtn hit-lite" id="calBtn" hidden>Calibrar</button><span id="status" class="chip">Manos: apagado</span></header>
+<header><h1>Cocina <span>sin tocar</span></h1><button class="chipbtn hit-lite" id="calBtn" hidden>Calibrar</button><span id="status" class="chip">Manos: apagado</span><div id="cam"><video id="video" playsinline muted></video><canvas id="draw"></canvas></div></header>
+<div id="edge" role="status"></div>
 <main id="view"></main>
 <div id="cursor"></div>
-<div id="cam"><video id="video" playsinline muted></video><canvas id="draw"></canvas></div>
 <div id="toast"></div>
 <div id="swipe"></div>
 <div id="cal"><span class="cstep" id="calStep"></span><h2 id="calTtl"></h2><p id="calTxt"></p><div class="bar"><i id="calBar"></i></div><div class="dot" id="calDot"></div><button class="chipbtn" id="calSkip" style="margin-top:10px;background:rgba(255,255,255,.15);color:#fff;min-height:44px;padding:8px 18px">Omitir calibración</button></div>
@@ -123,8 +135,10 @@ function beep(n=3){if(!audio)return;for(let i=0;i<n;i++){const o=audio.createOsc
 function leer(txt){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang='es-ES';speechSynthesis.speak(u)}catch(e){}}
 const fmt=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 
+const setHH=()=>document.documentElement.style.setProperty('--hh',document.querySelector('header').offsetHeight+'px');
+addEventListener('resize',setHH);
 function renderHome(){
- st.rec=null;
+ st.rec=null;document.body.classList.remove('rec');setHH();
  view.innerHTML=`
  <div class="intro"><h2>Cómo se usa</h2><ul>
   <li><b>Mueve la mano</b> frente a la cámara: el círculo rojo la sigue.</li>
@@ -137,6 +151,7 @@ function renderHome(){
 }
 
 function renderRec(){
+ document.body.classList.add('rec');setHH();
  const r=st.rec,p=r.pasos[st.paso],last=st.paso===r.pasos.length-1;
  const tm=st.timer;
  view.innerHTML=`
@@ -185,10 +200,15 @@ document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(1);if(e.key==
 const VER='0.10.14';
 let landmarker=null,video=$('#video'),cv=$('#draw'),ctx=cv.getContext('2d');
 let cur={x:innerWidth/2,y:innerHeight/2},pinching=false,hoverEl=null,lastVT=-1;
-const DEF={x0:.2,x1:.8,y0:.2,y1:.75,on:.3,off:.45};
-let cal=(()=>{try{return Object.assign({},DEF,JSON.parse(localStorage.getItem('cst.cal')||'{}'))}catch(e){return {...DEF}}})();
-const saveCal=()=>{try{localStorage.setItem('cst.cal',JSON.stringify(cal))}catch(e){}};
-const hasCal=()=>{try{return !!localStorage.getItem('cst.cal')}catch(e){return false}};
+// Zona de control: la mano se mueve poco y siempre dentro de la imagen
+const DEF={x0:.28,x1:.72,y0:.18,y1:.55,on:.3,off:.45};
+const LIM={x0:.1,x1:.9,y0:.08,y1:.62};
+const fit=c=>{c.x0=Math.max(LIM.x0,c.x0);c.x1=Math.min(LIM.x1,c.x1);c.y0=Math.max(LIM.y0,c.y0);c.y1=Math.min(LIM.y1,c.y1);
+ if(c.x1-c.x0<.25){const m=(c.x0+c.x1)/2;c.x0=m-.125;c.x1=m+.125}if(c.y1-c.y0<.22){const m=Math.min(.5,(c.y0+c.y1)/2);c.y0=m-.11;c.y1=m+.11}return c};
+const KEY='cst.cal2';
+let cal=(()=>{try{return fit(Object.assign({},DEF,JSON.parse(localStorage.getItem(KEY)||'{}')))}catch(e){return {...DEF}}})();
+const saveCal=()=>{try{localStorage.setItem(KEY,JSON.stringify(cal))}catch(e){}};
+const hasCal=()=>{try{return !!localStorage.getItem(KEY)}catch(e){return false}};
 
 async function startHands(){
  if(st.handsOn)return;
@@ -202,7 +222,7 @@ async function startHands(){
   const o=dl=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:dl},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.6,minTrackingConfidence:.5});
   try{landmarker=await HandLandmarker.createFromOptions(fs,o('GPU'))}catch(e){landmarker=await HandLandmarker.createFromOptions(fs,o('CPU'))}
   st.handsOn=true;$('#cam').style.display='block';$('#calBtn').hidden=false;
-  statusEl.textContent='Manos: activo';statusEl.classList.add('on');
+  statusEl.hidden=true;setHH();
   if(!st.rec)renderHome();
   requestAnimationFrame(loop);
   if(!hasCal())startCal();else toast('¡Listo! Muestra tu mano');
@@ -226,7 +246,7 @@ let fx=OneEuro(),fy=OneEuro();
 /* ---------- Calibración guiada (≈10 s) ---------- */
 let calRun=null;
 const CAL=[
- {k:'range',ms:4500,t:'Mueve la mano por todo tu espacio cómodo',p:'Arriba, abajo y a los lados, como si recorrieras la pantalla. El punto amarillo te sigue.'},
+ {k:'range',ms:4500,t:'Mueve la mano frente a tu pecho',p:'Recorre arriba, abajo y a los lados sin salirte de la imagen de la cámara (arriba a la derecha). Movimientos cortos bastan.'},
  {k:'open',ms:1600,t:'Ahora deja la mano abierta y quieta',p:'Dedos relajados, frente a la cámara.'},
  {k:'pinch',ms:1600,t:'Pellizca: junta pulgar e índice',p:'Mantén el pellizco hasta que se llene la barra.'}];
 function startCal(){calRun={i:0,t0:0,data:{xs:[],ys:[],open:[],pinch:[]}};$('#cal').classList.add('on');showCalStep()}
@@ -237,7 +257,7 @@ function endCal(save){
   const pad=.04;let x0=pct(D.xs,.05)+pad,x1=pct(D.xs,.95)-pad,y0=pct(D.ys,.05)+pad,y1=pct(D.ys,.95)-pad;
   if(x1-x0<.15){const m=(x0+x1)/2;x0=m-.15;x1=m+.15}if(y1-y0<.15){const m=(y0+y1)/2;y0=m-.15;y1=m+.15}
   const o=median(D.open),pi=median(D.pinch);
-  if(o-pi>.15){cal={x0,x1,y0,y1,on:pi+(o-pi)*.35,off:pi+(o-pi)*.6};saveCal();toast('¡Calibrado a tu mano!');beep(1)}
+  if(o-pi>.15){cal=fit({x0,x1,y0,y1,on:pi+(o-pi)*.35,off:pi+(o-pi)*.6});saveCal();toast('¡Calibrado a tu mano!');beep(1)}
   else toast('No noté el pellizco, uso valores normales');
  } else if(save) toast('Faltó ver tu mano, uso valores normales');
  if(!hasCal()){cal={...DEF};saveCal()}
@@ -249,7 +269,7 @@ function calFrame(l,now,mx,my,ratio){
  const c=CAL[calRun.i];if(!calRun.t0)calRun.t0=now;
  const dot=$('#calDot');dot.style.transform=`translate(${mx*innerWidth}px,${my*innerHeight}px)`;
  const D=calRun.data;
- if(c.k==='range'){D.xs.push(mx);D.ys.push(my)}
+ if(c.k==='range'){if(inFrame(l)){D.xs.push(mx);D.ys.push(my)}}
  else if(c.k==='open'){if(nOpen(l)>=3)D.open.push(ratio);else calRun.t0+=16}
  else if(c.k==='pinch'){if(ratio<.5)D.pinch.push(ratio);else calRun.t0+=16}
  const p=clamp((now-calRun.t0)/c.ms);$('#calBar').style.width=p*100+'%';
@@ -269,6 +289,16 @@ function targetAt(x,y){
   const dx=Math.max(r.left-x,0,x-r.right),dy=Math.max(r.top-y,0,y-r.bottom),dd=Math.hypot(dx,dy);if(dd<bd){bd=dd;best=b}}
  return best;
 }
+const inFrame=l=>l.every(p=>p.x>.03&&p.x<.97&&p.y>.03&&p.y<.97);
+let edgeT=0;
+function edgeWarn(l,now){
+ const lo=Math.max(...l.map(p=>p.y)),hi=Math.min(...l.map(p=>p.y)),mxx=Math.max(...l.map(p=>p.x)),mnx=Math.min(...l.map(p=>p.x));
+ // Imagen espejada: borde derecho de la cámara = izquierda del usuario
+ const msg=lo>.95?'Sube un poco la mano':hi<.04?'Baja un poco la mano':mnx<.03?'Mueve la mano hacia el centro':mxx>.97?'Mueve la mano hacia el centro':'';
+ const el=$('#edge');
+ if(msg){edgeT=now;el.textContent=msg;el.classList.add('show');$('#cam').classList.add('warn')}
+ else if(now-edgeT>600){el.classList.remove('show');$('#cam').classList.remove('warn')}
+}
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const trail=[];
 
@@ -280,7 +310,8 @@ function loop(){
  const res=landmarker.detectForVideo(video,now);
  cv.width=video.videoWidth;cv.height=video.videoHeight;ctx.clearRect(0,0,cv.width,cv.height);
  const l=res.landmarks&&res.landmarks[0];
- if(!l){cursor.style.display='none';setHover(null);hist.length=0;fx=OneEuro();fy=OneEuro();return}
+ if(!l){cursor.style.display='none';setHover(null);hist.length=0;fx=OneEuro();fy=OneEuro();$('#edge').classList.remove('show');$('#cam').classList.remove('warn');return}
+ edgeWarn(l,now);
  ctx.strokeStyle='#f2b631';ctx.lineWidth=4;ctx.lineCap='round';
  for(const [a,b] of BONES){ctx.beginPath();ctx.moveTo(l[a].x*cv.width,l[a].y*cv.height);ctx.lineTo(l[b].x*cv.width,l[b].y*cv.height);ctx.stroke()}
 
