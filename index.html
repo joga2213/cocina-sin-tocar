@@ -52,9 +52,21 @@ main{max-width:760px;margin:0 auto;padding:20px max(4vw,16px) 160px}
 .ing{margin-top:12px;background:var(--card);border-radius:22px;padding:16px 20px}
 .ing summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;align-items:center}
 #cursor{position:fixed;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;border:4px solid var(--tom);background:rgba(224,65,43,.15);pointer-events:none;z-index:50;display:none;transition:width .1s,height .1s,margin .1s}
+#cursor::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--tom);transform:scale(var(--k,0));transition:transform .08s}
 #cursor.pinch{width:30px;height:30px;margin:-15px 0 0 -15px;background:var(--tom)}
 #cam{position:fixed;right:12px;bottom:12px;width:132px;height:99px;border-radius:16px;overflow:hidden;z-index:40;background:#000;display:none;box-shadow:0 4px 18px rgba(0,0,0,.3)}
 #cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#swipe{position:fixed;top:45%;font:900 110px/1 Nunito,sans-serif;color:var(--tom);opacity:0;pointer-events:none;z-index:55;transition:opacity .15s,transform .25s}
+#swipe.l{left:6%}#swipe.r{right:6%}#swipe.show{opacity:.9}
+#cal{position:fixed;inset:0;z-index:70;background:rgba(20,14,10,.94);color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:14px}
+#cal.on{display:flex}
+#cal h2{font-size:clamp(24px,6vw,34px);margin:0;max-width:20ch;line-height:1.15}
+#cal p{margin:0;max-width:34ch;color:#f3e6da}
+#cal .bar{width:min(320px,80vw);height:12px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden}
+#cal .bar i{display:block;height:100%;width:0;background:var(--mus)}
+#cal .dot{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--mus);left:0;top:0;pointer-events:none}
+#cal .cstep{font-weight:800;color:var(--mus)}
+.chipbtn{border:0;cursor:pointer;font:700 13px Nunito,sans-serif;padding:6px 10px;border-radius:99px;background:var(--line);color:var(--ink);min-height:32px}
 #toast{position:fixed;left:50%;bottom:130px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-weight:800;opacity:0;transition:.2s;z-index:60;pointer-events:none;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%)}
 .err{color:var(--tom);font-weight:700;margin-top:10px}
@@ -62,11 +74,13 @@ main{max-width:760px;margin:0 auto;padding:20px max(4vw,16px) 160px}
 </style>
 </head>
 <body>
-<header><h1>Cocina <span>sin tocar</span></h1><span id="status" class="chip">Manos: apagado</span></header>
+<header><h1>Cocina <span>sin tocar</span></h1><button class="chipbtn hit-lite" id="calBtn" hidden>Calibrar</button><span id="status" class="chip">Manos: apagado</span></header>
 <main id="view"></main>
 <div id="cursor"></div>
 <div id="cam"><video id="video" playsinline muted></video><canvas id="draw"></canvas></div>
 <div id="toast"></div>
+<div id="swipe"></div>
+<div id="cal"><span class="cstep" id="calStep"></span><h2 id="calTtl"></h2><p id="calTxt"></p><div class="bar"><i id="calBar"></i></div><div class="dot" id="calDot"></div><button class="chipbtn" id="calSkip" style="margin-top:10px;background:rgba(255,255,255,.15);color:#fff;min-height:44px;padding:8px 18px">Omitir calibración</button></div>
 
 <script type="module">
 {
@@ -115,7 +129,8 @@ function renderHome(){
  <div class="intro"><h2>Cómo se usa</h2><ul>
   <li><b>Mueve la mano</b> frente a la cámara: el círculo rojo la sigue.</li>
   <li><b>Pellizca</b> (junta pulgar e índice) sobre un botón para presionarlo.</li>
-  <li>En una receta, <b>barre con la mano abierta</b> a la izquierda o derecha para cambiar de paso.</li></ul>
+  <li>En una receta, <b>desliza la mano abierta</b> hacia la izquierda para avanzar y hacia la derecha para volver.</li>
+  <li>La primera vez te guiamos en una <b>calibración de 10 segundos</b> para ajustar el cursor y el pellizco a tu mano.</li></ul>
   <div style="margin-top:14px"><button class="hit primary" id="btnCam" style="width:100%">${st.handsOn?'Manos activadas ✓':'Activar control con manos'}</button></div>
   <div id="camErr" class="err"></div></div>
  <div class="list">${RECETAS.map(r=>`<button class="hit rec" data-rec="${r.id}">${r.t}<small>${r.d} · ${r.pasos.length} pasos</small></button>`).join('')}</div>`;
@@ -170,7 +185,10 @@ document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(1);if(e.key==
 const VER='0.10.14';
 let landmarker=null,video=$('#video'),cv=$('#draw'),ctx=cv.getContext('2d');
 let cur={x:innerWidth/2,y:innerHeight/2},pinching=false,hoverEl=null,lastVT=-1;
-const hist=[];let lastSwipe=0;
+const DEF={x0:.2,x1:.8,y0:.2,y1:.75,on:.3,off:.45};
+let cal=(()=>{try{return Object.assign({},DEF,JSON.parse(localStorage.getItem('cst.cal')||'{}'))}catch(e){return {...DEF}}})();
+const saveCal=()=>{try{localStorage.setItem('cst.cal',JSON.stringify(cal))}catch(e){}};
+const hasCal=()=>{try{return !!localStorage.getItem('cst.cal')}catch(e){return false}};
 
 async function startHands(){
  if(st.handsOn)return;
@@ -181,13 +199,13 @@ async function startHands(){
   video.srcObject=stream;await video.play();
   const {FilesetResolver,HandLandmarker}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/vision_bundle.mjs`);
   const fs=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`);
-  landmarker=await HandLandmarker.createFromOptions(fs,{baseOptions:{
-   modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},
-   runningMode:'VIDEO',numHands:1});
-  st.handsOn=true;$('#cam').style.display='block';
+  const o=dl=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:dl},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.6,minTrackingConfidence:.5});
+  try{landmarker=await HandLandmarker.createFromOptions(fs,o('GPU'))}catch(e){landmarker=await HandLandmarker.createFromOptions(fs,o('CPU'))}
+  st.handsOn=true;$('#cam').style.display='block';$('#calBtn').hidden=false;
   statusEl.textContent='Manos: activo';statusEl.classList.add('on');
-  if(!st.rec)renderHome();toast('¡Listo! Muestra tu mano');
+  if(!st.rec)renderHome();
   requestAnimationFrame(loop);
+  if(!hasCal())startCal();else toast('¡Listo! Muestra tu mano');
  }catch(e){
   statusEl.textContent='Manos: error';
   if(err)err.textContent='No se pudo usar la cámara: '+(e.message||e)+'. Ábrela desde un enlace https (o localhost) y da permiso a la cámara.';
@@ -196,39 +214,102 @@ async function startHands(){
 
 const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=v=>Math.min(1,Math.max(0,v));
-function openPalm(l){return [8,12,16,20].filter(t=>d(l[t],l[0])>d(l[t-2],l[0])*1.15).length>=4}
+const nOpen=l=>[8,12,16,20].filter(t=>d(l[t],l[0])>d(l[t-2],l[0])*1.1).length;
+const median=a=>{const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]||0};
+const pct=(a,q)=>{const b=[...a].sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.max(0,Math.floor(q*b.length)))]||0};
+
+/* Filtro "One Euro": quieto cuando la mano tiembla, ágil cuando se mueve rápido */
+function OneEuro(minCut=1.2,beta=.02,dCut=1){let x=null,dx=0,t=0;const a=(c,dt)=>{const r=2*Math.PI*c*dt;return r/(r+1)};
+ return (v,now)=>{if(x===null){x=v;t=now;return v}const dt=Math.max(1e-3,(now-t)/1000);t=now;const ed=(v-x)/dt;dx+=a(dCut,dt)*(ed-dx);const c=minCut+beta*Math.abs(dx);x+=a(c,dt)*(v-x);return x}}
+let fx=OneEuro(),fy=OneEuro();
+
+/* ---------- Calibración guiada (≈10 s) ---------- */
+let calRun=null;
+const CAL=[
+ {k:'range',ms:4500,t:'Mueve la mano por todo tu espacio cómodo',p:'Arriba, abajo y a los lados, como si recorrieras la pantalla. El punto amarillo te sigue.'},
+ {k:'open',ms:1600,t:'Ahora deja la mano abierta y quieta',p:'Dedos relajados, frente a la cámara.'},
+ {k:'pinch',ms:1600,t:'Pellizca: junta pulgar e índice',p:'Mantén el pellizco hasta que se llene la barra.'}];
+function startCal(){calRun={i:0,t0:0,data:{xs:[],ys:[],open:[],pinch:[]}};$('#cal').classList.add('on');showCalStep()}
+function showCalStep(){const c=CAL[calRun.i];$('#calStep').textContent=`Paso ${calRun.i+1} de 3`;$('#calTtl').textContent=c.t;$('#calTxt').textContent=c.p;$('#calBar').style.width='0%';calRun.t0=0}
+function endCal(save){
+ const D=calRun&&calRun.data;$('#cal').classList.remove('on');
+ if(save&&D&&D.xs.length>20&&D.open.length>5&&D.pinch.length>5){
+  const pad=.04;let x0=pct(D.xs,.05)+pad,x1=pct(D.xs,.95)-pad,y0=pct(D.ys,.05)+pad,y1=pct(D.ys,.95)-pad;
+  if(x1-x0<.15){const m=(x0+x1)/2;x0=m-.15;x1=m+.15}if(y1-y0<.15){const m=(y0+y1)/2;y0=m-.15;y1=m+.15}
+  const o=median(D.open),pi=median(D.pinch);
+  if(o-pi>.15){cal={x0,x1,y0,y1,on:pi+(o-pi)*.35,off:pi+(o-pi)*.6};saveCal();toast('¡Calibrado a tu mano!');beep(1)}
+  else toast('No noté el pellizco, uso valores normales');
+ } else if(save) toast('Faltó ver tu mano, uso valores normales');
+ if(!hasCal()){cal={...DEF};saveCal()}
+ calRun=null;
+}
+$('#calSkip').onclick=()=>endCal(false);
+document.addEventListener('click',e=>{if(e.target.id==='calBtn')startCal()});
+function calFrame(l,now,mx,my,ratio){
+ const c=CAL[calRun.i];if(!calRun.t0)calRun.t0=now;
+ const dot=$('#calDot');dot.style.transform=`translate(${mx*innerWidth}px,${my*innerHeight}px)`;
+ const D=calRun.data;
+ if(c.k==='range'){D.xs.push(mx);D.ys.push(my)}
+ else if(c.k==='open'){if(nOpen(l)>=3)D.open.push(ratio);else calRun.t0+=16}
+ else if(c.k==='pinch'){if(ratio<.5)D.pinch.push(ratio);else calRun.t0+=16}
+ const p=clamp((now-calRun.t0)/c.ms);$('#calBar').style.width=p*100+'%';
+ if(p>=1){calRun.i++;if(calRun.i>=CAL.length)endCal(true);else showCalStep()}
+}
+
+/* ---------- Deslizar ---------- */
+const hist=[];let lastSwipe=0,clickBlock=0;
+function showSwipe(dir){const el=$('#swipe');el.textContent=dir>0?'›':'‹';el.className=dir>0?'l show':'r show';setTimeout(()=>el.classList.remove('show'),380)}
+
+/* ---------- Imán: si el cursor queda cerca de un botón, lo toma ---------- */
+function targetAt(x,y){
+ const el=document.elementFromPoint(x,y);let t=el&&el.closest('button:not([disabled]),summary');
+ if(t&&!t.closest('#cal'))return t;
+ let best=null,bd=36;
+ for(const b of document.querySelectorAll('main button:not([disabled]),main summary')){const r=b.getBoundingClientRect();if(!r.width)continue;
+  const dx=Math.max(r.left-x,0,x-r.right),dy=Math.max(r.top-y,0,y-r.bottom),dd=Math.hypot(dx,dy);if(dd<bd){bd=dd;best=b}}
+ return best;
+}
+const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const trail=[];
 
 function loop(){
  requestAnimationFrame(loop);
  if(!landmarker||video.readyState<2||video.currentTime===lastVT)return;
  lastVT=video.currentTime;
- const res=landmarker.detectForVideo(video,performance.now());
+ const now=performance.now();
+ const res=landmarker.detectForVideo(video,now);
  cv.width=video.videoWidth;cv.height=video.videoHeight;ctx.clearRect(0,0,cv.width,cv.height);
  const l=res.landmarks&&res.landmarks[0];
- if(!l){cursor.style.display='none';setHover(null);hist.length=0;return}
- ctx.fillStyle='#f2b631';for(const p of l){ctx.beginPath();ctx.arc(p.x*cv.width,p.y*cv.height,5,0,7);ctx.fill()}
+ if(!l){cursor.style.display='none';setHover(null);hist.length=0;fx=OneEuro();fy=OneEuro();return}
+ ctx.strokeStyle='#f2b631';ctx.lineWidth=4;ctx.lineCap='round';
+ for(const [a,b] of BONES){ctx.beginPath();ctx.moveTo(l[a].x*cv.width,l[a].y*cv.height);ctx.lineTo(l[b].x*cv.width,l[b].y*cv.height);ctx.stroke()}
 
- // Cursor: punto medio entre pulgar e índice (estable al pellizcar), espejado
  const mx=1-(l[4].x+l[8].x)/2,my=(l[4].y+l[8].y)/2;
- const tx=clamp((mx-.2)/.6)*innerWidth,ty=clamp((my-.2)/.6)*innerHeight;
- cur.x+=(tx-cur.x)*.45;cur.y+=(ty-cur.y)*.45;
+ const ratio=d(l[4],l[8])/(d(l[0],l[9])||1e-6);
+ if(calRun){cursor.style.display='none';calFrame(l,now,mx,my,ratio);return}
+
+ // Cursor calibrado + filtro; quieto mientras pellizcas para no "resbalar" del botón
+ const tx=clamp((mx-cal.x0)/(cal.x1-cal.x0))*innerWidth,ty=clamp((my-cal.y0)/(cal.y1-cal.y0))*innerHeight;
+ if(!pinching){cur.x=fx(tx,now);cur.y=fy(ty,now)}
+ trail.push({t:now,x:cur.x,y:cur.y});while(trail.length&&now-trail[0].t>160)trail.shift();
  cursor.style.display='block';cursor.style.transform=`translate(${cur.x}px,${cur.y}px)`;
+ // El anillo se cierra a medida que acercas los dedos: ves cuánto falta para el clic
+ const k=clamp((cal.off-ratio)/(cal.off-cal.on));cursor.style.setProperty('--k',k);
 
- // Pellizco con histéresis
- const ratio=d(l[4],l[8])/d(l[0],l[9]);
- const el=document.elementFromPoint(cur.x,cur.y);
- const target=el&&el.closest('button:not([disabled]),summary');
+ const target=targetAt(cur.x,cur.y);
  setHover(target);
- if(!pinching&&ratio<.3){pinching=true;cursor.classList.add('pinch');
-  if(target){target.classList.add('press');setTimeout(()=>target.classList.remove('press'),180);target.click()}}
- else if(pinching&&ratio>.45){pinching=false;cursor.classList.remove('pinch')}
+ if(!pinching&&ratio<cal.on){pinching=true;cursor.classList.add('pinch');
+  // Clic donde estaba el cursor justo antes de pellizcar (al cerrar los dedos la mano se mueve)
+  const p0=trail[0]||cur,t0=targetAt(p0.x,p0.y)||target;
+  if(t0&&now>clickBlock){t0.classList.add('press');setTimeout(()=>t0.classList.remove('press'),180);t0.click()}}
+ else if(pinching&&ratio>cal.off){pinching=false;cursor.classList.remove('pinch')}
 
- // Barrido con mano abierta para cambiar de paso
- const now=performance.now(),wx=1-l[0].x;
- hist.push({t:now,x:wx});while(hist.length&&now-hist[0].t>300)hist.shift();
- if(st.rec&&!pinching&&openPalm(l)&&now-lastSwipe>900&&hist.length>3){
-  const dx=wx-hist[0].x;
-  if(Math.abs(dx)>.28){lastSwipe=now;hist.length=0;go(dx<0?1:-1)}
+ // Deslizar con la mano abierta (centro de la palma)
+ const px=1-l[9].x,sz=d(l[0],l[9]);
+ hist.push({t:now,x:px,y:l[9].y});while(hist.length&&now-hist[0].t>350)hist.shift();
+ if(st.rec&&!pinching&&nOpen(l)>=3&&now-lastSwipe>900&&hist.length>3){
+  const dx=px-hist[0].x,dy=l[9].y-hist[0].y;
+  if(Math.abs(dx)>Math.max(.2,sz*1.5)&&Math.abs(dy)<Math.abs(dx)*.6){lastSwipe=now;clickBlock=now+500;hist.length=0;const dir=dx<0?1:-1;showSwipe(dir);go(dir)}
  }
 }
 function setHover(t){if(t===hoverEl)return;hoverEl&&hoverEl.classList.remove('hover');hoverEl=t;t&&t.classList.add('hover')}
